@@ -2,10 +2,17 @@
 venv/
 .venv/
 
+<<<<<<< HEAD
 #.env
 #.env.*
 #!.env.example
 #!.env.defaults
+=======
+.env
+.env.*
+!.env.example
+.env.defaults
+>>>>>>> 95ed7241881f021d870c3be8b44f107001b64615
 
 #config.json
 
