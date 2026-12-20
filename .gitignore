@@ -2,6 +2,13 @@
 venv/
 .venv/
 
+.env
+.env.*
+!.env.example
+!.env.defaults
+
+config.json
+
 #Python cache
 __pycache__/
 *.py[cod]
