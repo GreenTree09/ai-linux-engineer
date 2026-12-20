@@ -1,20 +1,35 @@
 import json
 from datetime import datetime, timezone
 
-from diagnostic_profiles import DIAGNOSTIC_PROFILES
+from config import get_config
+from diagnostic_profiles import DIAGNOSTIC_PROFILES, get_profile_commands
 from ssh_connector import HOST, connect_ssh, run_ssh_command
 
 
-def collect_diagnostics(issue="general", ssh=None, server=HOST):
+def collect_diagnostics(
+    issue="general",
+    ssh=None,
+    server=None,
+    server_config=None,
+):
     """Collect initial diagnostic command outputs for the selected issue profile."""
     if issue not in DIAGNOSTIC_PROFILES:
         raise ValueError(f"Unknown diagnostic profile: {issue}")
 
-    commands = DIAGNOSTIC_PROFILES[issue]
+    cfg = get_config()
+    commands = get_profile_commands(issue, cfg.monitoring)
+
+    target_host = (
+        server_config.host
+        if server_config is not None
+        else (server or cfg.ssh.host or HOST)
+    )
+    server_name = server_config.name if server_config is not None else target_host
 
     results = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "server": server,
+        "server": target_host,
+        "server_name": server_name,
         "issue": issue,
         "diagnostics": {},
     }
@@ -23,13 +38,15 @@ def collect_diagnostics(issue="general", ssh=None, server=HOST):
 
     try:
         if owns_ssh:
-            ssh = connect_ssh(host=server)
+            ssh = connect_ssh(host=target_host, server_config=server_config)
 
-        print(f"\nSelected diagnostic profile: {issue.upper()}")
+        print(f"\nSelected diagnostic profile: {issue.upper()} (target: {server_name})")
 
         for command in commands:
             print(f"\nExecuting: {command}")
-            cmd_result = run_ssh_command(ssh, command, timeout=30)
+            cmd_result = run_ssh_command(
+                ssh, command, timeout=cfg.ssh.command_timeout
+            )
 
             results["diagnostics"][command] = {
                 "output": cmd_result["output"],

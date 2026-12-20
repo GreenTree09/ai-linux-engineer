@@ -23,8 +23,8 @@ def _find_command_entry(diagnostics, prefix):
 
 
 def validate_disk_metrics(diagnostics):
-    """Parse and validate interval disk metrics from `iostat -x 1 3`."""
-    disk_data = diagnostics.get("diagnostics", {}).get("iostat -x 1 3", {})
+    """Parse and validate interval disk metrics from `iostat -x`."""
+    disk_data = _find_command_entry(diagnostics, "iostat -x") or {}
 
     if disk_data.get("exit_code") != 0:
         return {"error": "iostat command failed"}
@@ -353,6 +353,13 @@ def validate_diagnostics(issue, diagnostics):
     if fs_result.get("status") == "success":
         validated["filesystems"] = fs_result["mounts"]
 
-    has_any_metrics = any(k in validated for k in ("cpu", "memory", "filesystems"))
+    if issue == "combined":
+        disk_result = validate_disk_metrics(diagnostics)
+        if disk_result.get("status") == "success":
+            validated["samples"] = disk_result["samples"]
+
+    has_any_metrics = any(
+        k in validated for k in ("cpu", "memory", "filesystems", "samples")
+    )
     validated["status"] = "success" if has_any_metrics else "unavailable"
     return validated

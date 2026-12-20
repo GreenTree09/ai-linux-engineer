@@ -1,18 +1,38 @@
 import json
 import re
-from ollama import Client
 
-MODEL = "qwen3:1.7b"
+try:
+    from ollama import Client
+except ImportError:  # pragma: no cover - allows offline tests without ollama
+    Client = None
 
-client = Client(host="http://127.0.0.1:11434")
+from config import get_config
+
+_DEFAULT_AI = get_config().ai
+MODEL = _DEFAULT_AI.model
+client = Client(host=_DEFAULT_AI.endpoint) if Client is not None else None
+
+
+def _get_client(endpoint=None):
+    target_endpoint = endpoint or get_config().ai.endpoint
+    if client is not None and target_endpoint == _DEFAULT_AI.endpoint:
+        return client
+    if Client is None:
+        raise RuntimeError(
+            "ollama package is not installed. Install dependencies with: "
+            "pip install -r requirements.txt"
+        )
+    return Client(host=target_endpoint)
 
 
 def _strip_think_tags(text):
     return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
 
-def analyze_server(question, diagnostics):
+def analyze_server(question, diagnostics, model=None, endpoint=None):
     """Generate a structured troubleshooting report using Ollama."""
+    ai_cfg = get_config().ai
+    active_model = model or ai_cfg.model
     system_prompt = """
 You are an experienced Linux System Administrator
 specializing in Linux troubleshooting and root cause analysis.
@@ -48,8 +68,9 @@ RECOMMENDED NEXT STEPS:
 """
 
     try:
-        response = client.chat(
-            model=MODEL,
+        active_client = _get_client(endpoint=endpoint)
+        response = active_client.chat(
+            model=active_model,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {
@@ -61,7 +82,7 @@ RECOMMENDED NEXT STEPS:
                     ),
                 },
             ],
-            options={"temperature": 0.1},
+            options={"temperature": ai_cfg.analyzer_temperature},
         )
         return _strip_think_tags(response.message.content or "")
     except Exception as error:

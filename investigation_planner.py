@@ -1,10 +1,28 @@
 import json
 import re
-from ollama import Client
 
-MODEL = "qwen3:1.7b"
+try:
+    from ollama import Client
+except ImportError:  # pragma: no cover - allows offline tests without ollama
+    Client = None
 
-client = Client(host="http://127.0.0.1:11434")
+from config import get_config
+
+_DEFAULT_AI = get_config().ai
+MODEL = _DEFAULT_AI.model
+client = Client(host=_DEFAULT_AI.endpoint) if Client is not None else None
+
+
+def _get_client(endpoint=None):
+    target_endpoint = endpoint or get_config().ai.endpoint
+    if client is not None and target_endpoint == _DEFAULT_AI.endpoint:
+        return client
+    if Client is None:
+        raise RuntimeError(
+            "ollama package is not installed. Install dependencies with: "
+            "pip install -r requirements.txt"
+        )
+    return Client(host=target_endpoint)
 
 # Strict allowlist: command IDs mapped to fixed commands.
 ALLOWED_COMMANDS = {
@@ -51,8 +69,10 @@ def _build_planner_summary(diagnostics):
     return summary
 
 
-def plan_investigation(question, diagnostics):
+def plan_investigation(question, diagnostics, model=None, endpoint=None):
     """Ask the LLM planner whether up to two additional read-only commands are needed."""
+    ai_cfg = get_config().ai
+    active_model = model or ai_cfg.model
     available_ids = _available_followup_ids(diagnostics)
     if not available_ids:
         return {
@@ -90,11 +110,12 @@ Return ONLY valid JSON in this format:
 """
 
     try:
-        response = client.chat(
-            model=MODEL,
+        active_client = _get_client(endpoint=endpoint)
+        response = active_client.chat(
+            model=active_model,
             messages=[{"role": "user", "content": prompt}],
             format="json",
-            options={"temperature": 0},
+            options={"temperature": ai_cfg.planner_temperature},
         )
         content = _strip_think_tags(response.message.content or "")
         plan = json.loads(content)

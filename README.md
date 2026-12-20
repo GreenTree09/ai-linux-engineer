@@ -60,7 +60,7 @@ Instead of acting like a generic chatbot, it logs into a Linux host, collects li
     ollama pull qwen3:1.7b
     ```
 
-### 2. Target Linux Server (Localhost, VM, WSL2, or Remote Host)
+### 2. Target Linux Server (Localhost or Remote Host)
 - **OpenSSH Server** running and reachable from your machine.
 - Standard Linux diagnostic utilities installed:
   - Core tools: `hostname`, `uptime`, `free`, `df`, `top`, `ps`, `nproc`, `lsblk`, `vmstat`
@@ -108,21 +108,10 @@ This project enforces `paramiko.RejectPolicy()`, meaning the SSH connection **wi
    ssh-add ~/.ssh/ai_linux_engineer
    ```
 
-### 4. Configure Target Host & Model Settings
-Currently, target connection and model defaults are defined directly in code (CLI flags and `.env` support are in progress):
+### 4. Configure Target Hosts, Models & Settings (Centralized Config)
+All AI models, Ollama endpoints, server inventory, SSH defaults, monitoring intervals, and fault-injection guardrails are centralized in [config.py](config.py) and loaded from [config.json](config.json), [`.env.defaults`](.env.defaults), `.env`, environment variables, or CLI flags (precedence: CLI > env vars > `.env` > `.env.defaults` > `config.json` > defaults).
 
-- **SSH target & user** — edit [ssh_connector.py](ssh_connector.py):
-  ```python
-  HOST = "127.0.0.1"
-  USERNAME = "green"
-  KEY_PATH = Path.home() / ".ssh" / "ai_linux_engineer"
-  KNOWN_HOSTS = Path.home() / ".ssh" / "known_hosts"
-  ```
-- **Ollama model & endpoint** — edit [ai_analyzer.py](ai_analyzer.py) and [investigation_planner.py](investigation_planner.py):
-  ```python
-  MODEL = "qwen3:1.7b"
-  client = Client(host="http://127.0.0.1:11434")
-  ```
+1. Edit [config.json](config.json) (or copy `.env.defaults` to `.env`) to change the AI model (`ai.model`), endpoint (`ai.endpoint`), monitoring intervals (`monitoring`), or add servers (`servers` with `index`, `name`, `host`, `aliases`, `environment`, `allow_fault_injection`)—no Python source edits required.
 
 ### 5. Ensure Ollama Is Running
 In a separate terminal (or background service):
@@ -150,11 +139,33 @@ What would you like to investigate?
 > Why is my disk slow?
 ```
 
-### Example Queries
-- `"Check overall server health"` → runs `GENERAL` profile (`hostname`, `uptime`, `free -m`, `df -h`, `top`, `nproc`)
-- `"Why is CPU load high?"` → runs `CPU` profile (`uptime`, `top`, `ps`, `vmstat`, `nproc`)
-- `"Is the server running out of memory?"` → runs `MEMORY` profile (`free -m`, `vmstat`, `ps`)
-- `"Why is disk I/O slow?"` → runs `DISK` profile (`df -h`, `lsblk`, `iostat -x`, `vmstat`)
+### Example Queries (Single & Multi-Server)
+- `"Check server 2."` → resolves server index `2` (`db-server`) and runs `GENERAL` profile
+- `"Why is the app server CPU usage high?"` → resolves `app-server` and runs `CPU` profile
+- `"Why is the DB server slow?"` → resolves `db-server` and runs `GENERAL` profile
+- `"Analyze disk performance on the web server."` → resolves `web-server` and runs `DISK` profile
+- `"High CPU and memory usage on app-server"` → runs `COMBINED` profile (`cpu`, `memory`, `disk`, `filesystems`)
+
+### CLI Options
+```bash
+python3 linux_agent.py --list-servers
+python3 linux_agent.py -q "Why is the app server CPU usage high?"
+python3 linux_agent.py -s db-server -q "Check disk performance" --model qwen3:8b --json
+```
+
+### Controlled Fault Injection & Evidence Validation (Test Environments Only)
+Controlled fault injection (`fault_injector.py`) is **disabled by default**, restricted to servers whose `environment` is in `authorized_environments` (e.g. `test`, `lab`, `staging`) with `allow_fault_injection: true`, strictly time-limited, and automatically cleaned up on exit.
+
+Supports `cpu`, `memory`, `disk_io`, `disk_space`, and `combined` scenarios using `stress-ng` and `fio`:
+```bash
+sudo apt update && sudo apt install -y stress-ng fio
+python3 linux_agent.py -s app-server --inject-fault cpu --duration 15 --enable-fault-injection
+```
+
+### Running Automated Tests
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ### Understanding the Output
 1. **`AI Investigation Plan`**: Shows up to 2 allowlisted follow-up commands chosen by the planner (or `[]` if initial diagnostics are sufficient).
@@ -212,5 +223,5 @@ You can also test individual components directly:
 
 - **`Server '127.0.0.1' not found in known_hosts`:** Run `ssh -i ~/.ssh/ai_linux_engineer <user>@<host>` once manually to trust and save the host key in `~/.ssh/known_hosts`.
 - **`iostat: command not found` or `pidstat: command not found`:** Install `sysstat` on the target server (`sudo apt install sysstat`).
-- **`journalctl -k` permission error:** Add your SSH user to the `systemd-journal` group (`sudo usermod -aG systemd-journal <user>`) on the target host, or note that kernel logs may be unavailable in restricted/WSL environments.
+- **`journalctl -k` permission error:** Add your SSH user to the `systemd-journal` group (`sudo usermod -aG systemd-journal <user>`) on the target host, or note that kernel logs may be unavailable in restricted environments.
 - **Ollama connection error:** Ensure `ollama serve` is running on `127.0.0.1:11434` and `qwen3:1.7b` is downloaded (`ollama pull qwen3:1.7b`).

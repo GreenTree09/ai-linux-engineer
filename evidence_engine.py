@@ -217,6 +217,12 @@ def evaluate_evidence(issue, diagnostics):
             + (f": {item['error']}" if item["error"] else ".")
         )
 
+    if issue == "combined" and validated.get("samples"):
+        disk_ev = evaluate_disk_evidence(diagnostics)
+        findings.extend(disk_ev.get("findings", []))
+        if disk_ev.get("status") == "bottleneck_detected" and disk_ev.get("root_cause"):
+            bottlenecks.append(disk_ev["root_cause"])
+
     if bottlenecks:
         return {
             "status": "bottleneck_detected",

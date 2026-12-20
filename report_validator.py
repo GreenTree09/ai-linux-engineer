@@ -91,4 +91,18 @@ def validate_ai_report(analysis, diagnostics):
                     f"Potentially unsupported AI claim (no bottleneck observed): {claim}"
                 )
 
+    # Check if AI contradicts a confirmed deterministic bottleneck.
+    if evidence.get("status") == "bottleneck_detected":
+        contradictions = [
+            "no bottleneck was observed",
+            "no bottleneck observed",
+            "probable root cause: none observed",
+            "system is healthy",
+        ]
+        for phrase in contradictions:
+            if phrase in analysis_lower:
+                warnings.append(
+                    f"AI report contradicts verified bottleneck evidence: '{phrase}'"
+                )
+
     return warnings

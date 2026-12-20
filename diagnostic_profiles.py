@@ -27,7 +27,44 @@ DIAGNOSTIC_PROFILES = {
         "top -bn1 | head -15",
         "nproc",
     ],
+    "combined": [
+        "hostname",
+        "uptime",
+        "nproc",
+        "top -bn1 | head -20",
+        "free -m",
+        "df -h",
+        "vmstat 1 3",
+        "iostat -x 1 3",
+        "ps -eo pid,comm,%cpu,%mem --sort=-%cpu | head -15",
+    ],
 }
+
+
+def get_profile_commands(issue, monitoring_config=None):
+    """Return commands for a diagnostic profile with configured monitoring intervals."""
+    if issue not in DIAGNOSTIC_PROFILES:
+        raise ValueError(f"Unknown diagnostic profile: {issue}")
+
+    commands = list(DIAGNOSTIC_PROFILES[issue])
+    if monitoring_config is None:
+        return commands
+
+    resolved = []
+    for cmd in commands:
+        if cmd == "vmstat 1 3":
+            resolved.append(
+                f"vmstat {monitoring_config.vmstat_interval} "
+                f"{monitoring_config.vmstat_count}"
+            )
+        elif cmd == "iostat -x 1 3":
+            resolved.append(
+                f"iostat -x {monitoring_config.iostat_interval} "
+                f"{monitoring_config.iostat_count}"
+            )
+        else:
+            resolved.append(cmd)
+    return resolved
 
 _GREETINGS_AND_CHITCHAT = {
     "hi",
@@ -103,6 +140,8 @@ _TROUBLESHOOTING_HINTS = {
     "status",
     "check",
     "inspect",
+    "analyze",
+    "analyse",
     "diagnose",
     "troubleshoot",
     "investigate",
@@ -144,7 +183,7 @@ def detect_issue(question):
     """Classify a troubleshooting question into a diagnostic profile."""
     question_lower = question.lower()
 
-    if any(
+    has_disk = any(
         word in question_lower
         for word in [
             "disk",
@@ -157,19 +196,28 @@ def detect_issue(question):
             "disk space",
             "mount",
         ]
-    ):
-        return "disk"
-
-    if any(
+    )
+    has_memory = any(
         word in question_lower
         for word in ["memory", "ram", "swap", "oom", "out of memory"]
-    ):
-        return "memory"
-
-    if any(
+    )
+    has_cpu = any(
         word in question_lower
         for word in ["cpu", "processor", "load average", "high load", "load"]
+    )
+
+    if "combined" in question_lower or (
+        sum([has_disk, has_memory, has_cpu]) >= 2
     ):
+        return "combined"
+
+    if has_disk:
+        return "disk"
+
+    if has_memory:
+        return "memory"
+
+    if has_cpu:
         return "cpu"
 
     return "general"
